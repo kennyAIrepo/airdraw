@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air Draw — Physics Canvas</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=DM+Mono:wght@300&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    font-family: 'Cormorant Garamond', serif;
+    user-select: none;
+  }
+
+  #container { position: relative; width: 100vw; height: 100vh; }
+
+  video {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    z-index: 1;
+  }
+
+  #handCanvas {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 2; pointer-events: none;
+  }
+
+  #threeCanvas {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 3; pointer-events: none;
+  }
+
+  /* OVERLAY */
+  #overlay {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 50;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.9);
+    transition: opacity 0.8s ease;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+
+  #overlay h1 {
+    font-size: clamp(2rem, 5vw, 3.8rem);
+    font-weight: 300; color: #f0e6d3;
+    letter-spacing: 0.18em; margin-bottom: 0.4em;
+    text-transform: uppercase;
+  }
+  #overlay p {
+    font-size: clamp(0.85rem, 1.8vw, 1.1rem);
+    font-weight: 300; font-style: italic;
+    color: rgba(240,230,211,0.5);
+    max-width: 540px; text-align: center;
+    line-height: 1.9; margin-bottom: 2em;
+  }
+  #overlay .keys {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem; font-style: normal;
+    color: rgba(240,230,211,0.35);
+    letter-spacing: 0.08em;
+    line-height: 2.2; text-align: center;
+    margin-bottom: 2em;
+  }
+  #overlay .keys kbd {
+    display: inline-block;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-family: inherit;
+    color: rgba(240,230,211,0.7);
+    margin: 0 2px;
+  }
+  #startBtn {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.05rem; font-weight: 300;
+    letter-spacing: 0.2em; text-transform: uppercase;
+    color: #f0e6d3; background: transparent;
+    border: 1px solid rgba(240,230,211,0.25);
+    padding: 14px 52px; cursor: pointer;
+    transition: all 0.4s ease;
+  }
+  #startBtn:hover {
+    background: rgba(240,230,211,0.06);
+    border-color: rgba(240,230,211,0.55);
+  }
+
+  /* HUD */
+  #modeIndicator {
+    position: absolute; top: 20px; left: 50%;
+    transform: translateX(-50%); z-index: 20;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem; font-weight: 300;
+    letter-spacing: 0.18em; text-transform: uppercase;
+    color: rgba(240,230,211,0.35);
+    transition: all 0.3s ease;
+    pointer-events: none; text-align: center;
+  }
+  #modeIndicator.drawing {
+    color: rgba(255, 180, 100, 0.9);
+    text-shadow: 0 0 20px rgba(255,160,60,0.3);
+  }
+
+  #debugInfo {
+    position: absolute; bottom: 20px; left: 20px; z-index: 20;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.6rem; font-weight: 300;
+    letter-spacing: 0.06em;
+    color: rgba(240,230,211,0.3);
+    line-height: 1.8; pointer-events: none;
+  }
+
+  #instructions {
+    position: absolute; bottom: 20px; right: 24px; z-index: 20;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.6rem; font-weight: 300;
+    letter-spacing: 0.08em;
+    color: rgba(240,230,211,0.22);
+    text-align: right; line-height: 2.2;
+    text-transform: uppercase; pointer-events: none;
+  }
+
+  #objectCount {
+    position: absolute; top: 20px; right: 24px; z-index: 20;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem; font-weight: 300;
+    letter-spacing: 0.1em;
+    color: rgba(240,230,211,0.3);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="container">
+  <video id="video" playsinline></video>
+  <canvas id="handCanvas"></canvas>
+  <canvas id="threeCanvas"></canvas>
+
+  <div id="modeIndicator">Idle — press D to draw</div>
+  <div id="debugInfo"></div>
+  <div id="objectCount"></div>
+  <div id="instructions">
+    D — toggle draw mode<br>
+    C — clear all objects<br>
+    V — enable voice control<br>
+    Index out + fist — draw<br>
+    Curl index back — end stroke<br>
+    Pinch — grab &amp; move
+  </div>
+
+  <div id="overlay">
+    <h1>Air Draw</h1>
+    <p>Make a fist with your index finger out to draw.
+    Curl it back to finish. Strokes float in the air. Pinch to grab and reposition.</p>
+    <div class="keys">
+      <kbd>D</kbd> toggle draw mode &nbsp;&nbsp;
+      <kbd>C</kbd> clear all &nbsp;&nbsp;
+      <kbd>V</kbd> voice control
+    </div>
+    <button id="startBtn">Begin</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.min.js"></script>
+
+<script>
+(() => {
+  // ═══════════════════════════════════════════════
+  //  DOM
+  // ═══════════════════════════════════════════════
+  const video      = document.getElementById('video');
+  const handCanvas = document.getElementById('handCanvas');
+  const threeCanvas= document.getElementById('threeCanvas');
+  const overlay    = document.getElementById('overlay');
+  const startBtn   = document.getElementById('startBtn');
+  const modeEl     = document.getElementById('modeIndicator');
+  const debugEl    = document.getElementById('debugInfo');
+  const objCountEl = document.getElementById('objectCount');
+  const hCtx       = handCanvas.getContext('2d');
+
+  // ═══════════════════════════════════════════════
+  //  CONFIG
+  // ═══════════════════════════════════════════════
+  const STROKE_RADIUS   = 0.05;
+  const STROKE_SEGMENTS = 8;
+  const MIN_POINT_DIST  = 0.035;
+  const GRAB_DIST       = 0.8;
+  const PINCH_THRESHOLD = 0.075;
+  const FLOAT_DRIFT     = 0.015;
+
+  // ── Smoothing config ──
+  const LM_SMOOTH_FACTOR  = 0.45;
+  const DRAW_ON_FRAMES    = 2;      // fast pen-down (2 frames ≈ 80ms)
+  const DRAW_OFF_FRAMES   = 3;      // slightly sticky pen-up (3 frames ≈ 120ms)
+  const PINCH_ON_FRAMES   = 2;
+  const PINCH_OFF_FRAMES  = 4;
+  const STROKE_SMOOTH_WINDOW = 3;
+
+  // ═══════════════════════════════════════════════
+  //  STATE
+  // ═══════════════════════════════════════════════
+  let drawingMode = false;
+  let handsReady  = false;
+  let voiceActive = false;
+
+  const handState = {
+    L: {
+      data: null, smoothed: null,
+      drawing: false, strokePts: [], strokeMesh: null,
+      grabbed: null, grabOffset: new THREE.Vector3(), prevGrabPos: null,
+      // Hysteresis counters
+      drawFrames: 0, drawStable: false,
+      pinchFrames: 0, pinchStable: false,
+    },
+    R: {
+      data: null, smoothed: null,
+      drawing: false, strokePts: [], strokeMesh: null,
+      grabbed: null, grabOffset: new THREE.Vector3(), prevGrabPos: null,
+      drawFrames: 0, drawStable: false,
+      pinchFrames: 0, pinchStable: false,
+    },
+  };
+
+  let physicsObjects = [];
+  let clock = new THREE.Clock();
+  let sparklesL = [], sparklesR = [];
+
+  // ═══════════════════════════════════════════════
+  //  SIZING
+  // ═══════════════════════════════════════════════
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    handCanvas.width = w; handCanvas.height = h;
+    threeCanvas.width = w; threeCanvas.height = h;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  // ═══════════════════════════════════════════════
+  //  THREE.JS
+  // ═══════════════════════════════════════════════
+  const scene  = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+  camera.position.set(0, 0, 5);
+
+  const renderer = new THREE.WebGLRenderer({ canvas: threeCanvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+
+  scene.add(new THREE.AmbientLight(0xfff5e6, 0.6));
+  const keyLt = new THREE.DirectionalLight(0xffeedd, 0.9);
+  keyLt.position.set(2, 3, 4); scene.add(keyLt);
+  const fillLt = new THREE.DirectionalLight(0xaaccff, 0.3);
+  fillLt.position.set(-3, 1, 2); scene.add(fillLt);
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ═══════════════════════════════════════════════
+  //  CANNON.JS (zero gravity — objects float)
+  // ═══════════════════════════════════════════════
+  const world = new CANNON.World();
+  world.gravity.set(0, 0, 0);
+  world.broadphase = new CANNON.NaiveBroadphase();
+  world.solver.iterations = 8;
+
+  // ═══════════════════════════════════════════════
+  //  GLOW / SPARKLES
+  // ═══════════════════════════════════════════════
+  const glowC = document.createElement('canvas');
+  glowC.width = 64; glowC.height = 64;
+  const gc = glowC.getContext('2d');
+  const gr = gc.createRadialGradient(32,32,0, 32,32,32);
+  gr.addColorStop(0, 'rgba(255,220,130,1)');
+  gr.addColorStop(0.25, 'rgba(255,180,60,0.7)');
+  gr.addColorStop(0.6, 'rgba(255,120,20,0.15)');
+  gr.addColorStop(1, 'rgba(255,80,0,0)');
+  gc.fillStyle = gr; gc.fillRect(0,0,64,64);
+  const glowTex = new THREE.CanvasTexture(glowC);
+
+  const glowSprites = {}, tipLights = {};
+  for (const side of ['L','R']) {
+    const mat = new THREE.SpriteMaterial({ map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+    const spr = new THREE.Sprite(mat);
+    spr.scale.set(0.45, 0.45, 1);
+    scene.add(spr);
+    glowSprites[side] = { sprite: spr, mat };
+
+    const light = new THREE.PointLight(0xffaa44, 0, 2.0);
+    scene.add(light);
+    tipLights[side] = light;
+  }
+
+  function createSparklePool(n) {
+    const pool = [];
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.SpriteMaterial({ color: 0xffdd88, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+      const s = new THREE.Sprite(m);
+      s.scale.set(0.03, 0.03, 1);
+      s.visible = false;
+      scene.add(s);
+      pool.push({ sprite: s, vel: new THREE.Vector3(), life: 0, maxLife: 0 });
+    }
+    return pool;
+  }
+  sparklesL = createSparklePool(18);
+  sparklesR = createSparklePool(18);
+
+  function emitSparkle(pool, pos) {
+    for (const p of pool) {
+      if (p.life <= 0 && Math.random() < 0.45) {
+        p.sprite.visible = true;
+        p.sprite.position.copy(pos);
+        p.vel.set((Math.random()-0.5)*0.8, (Math.random()-0.2)*0.6, (Math.random()-0.5)*0.35);
+        p.life = 0.2 + Math.random() * 0.5;
+        p.maxLife = p.life;
+        const sc = 0.02 + Math.random() * 0.05;
+        p.sprite.scale.set(sc, sc, 1);
+        p.sprite.material.color.setHSL(0.06 + Math.random()*0.1, 1, 0.5 + Math.random()*0.4);
+        break;
+      }
+    }
+  }
+
+  function updateSparkles(pool, dt) {
+    for (const p of pool) {
+      if (p.life > 0) {
+        p.life -= dt;
+        p.sprite.position.add(p.vel.clone().multiplyScalar(dt));
+        p.vel.y -= 2.0 * dt;
+        const t = Math.max(0, p.life / p.maxLife);
+        p.sprite.material.opacity = t * 0.85;
+        const sc = 0.01 + t * 0.05;
+        p.sprite.scale.set(sc, sc, 1);
+        if (p.life <= 0) p.sprite.visible = false;
+      }
+    }
+  }
+
+  // ═══════════════════════════════════════════════
+  //  COORDS
+  // ═══════════════════════════════════════════════
+  function screenToWorld(sx, sy) {
+    const vFov = (camera.fov * Math.PI) / 180;
+    const wH = 2 * Math.tan(vFov/2) * camera.position.z;
+    const wW = wH * camera.aspect;
+    return new THREE.Vector3((sx - 0.5) * wW, -(sy - 0.5) * wH, 0);
+  }
+
+  function lmWorld(lm, idx) {
+    return screenToWorld(1 - lm[idx].x, lm[idx].y);
+  }
+
+  // ═══════════════════════════════════════════════
+  //  STROKE MESH
+  // ═══════════════════════════════════════════════
+  const activeStrokeMat = new THREE.MeshStandardMaterial({
+    color: 0xffdd88, emissive: 0xffaa33, emissiveIntensity: 1.0,
+    roughness: 0.2, metalness: 0.05,
+    side: THREE.DoubleSide, transparent: true, opacity: 0.92,
+  });
+
+  function buildTube(points, material, radius) {
+    if (points.length < 2) return null;
+    const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.5);
+    const segs = Math.max(4, Math.min(points.length * 3, 200));
+    return new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, STROKE_SEGMENTS, false), material);
+  }
+
+  function updateLiveStroke(side) {
+    const hs = handState[side];
+    if (hs.strokeMesh) { scene.remove(hs.strokeMesh); hs.strokeMesh = null; }
+    if (hs.strokePts.length < 2) return;
+    const smoothed = smoothPath(hs.strokePts, STROKE_SMOOTH_WINDOW);
+    const m = buildTube(smoothed, activeStrokeMat.clone(), STROKE_RADIUS);
+    if (m) { scene.add(m); hs.strokeMesh = m; }
+  }
+
+  // ── Stroke path smoothing (moving average) ──
+  function smoothPath(points, windowSize) {
+    if (points.length < windowSize) return points;
+    const half = Math.floor(windowSize / 2);
+    const smoothed = [];
+    for (let i = 0; i < points.length; i++) {
+      let sx = 0, sy = 0, sz = 0, count = 0;
+      for (let j = Math.max(0, i - half); j <= Math.min(points.length - 1, i + half); j++) {
+        sx += points[j].x;
+        sy += points[j].y;
+        sz += points[j].z;
+        count++;
+      }
+      smoothed.push(new THREE.Vector3(sx / count, sy / count, sz / count));
+    }
+    return smoothed;
+  }
+
+  function solidifyStroke(points) {
+    if (points.length < 3) return null;
+
+    // Smooth the path to remove jitter
+    const smoothed = smoothPath(points, STROKE_SMOOTH_WINDOW);
+    const hue = 0.04 + Math.random() * 0.12;
+    const sat = 0.65 + Math.random() * 0.35;
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setHSL(hue, sat, 0.6),
+      emissive: new THREE.Color().setHSL(hue, sat, 0.35),
+      emissiveIntensity: 2.5, roughness: 0.3, metalness: 0.1, side: THREE.DoubleSide,
+    });
+
+    const mesh = buildTube(smoothed, mat, STROKE_RADIUS);
+    if (!mesh) return null;
+    scene.add(mesh);
+
+    mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    const size = new THREE.Vector3(); bb.getSize(size);
+    const center = new THREE.Vector3(); bb.getCenter(center);
+
+    const hx = Math.max(size.x/2, 0.06);
+    const hy = Math.max(size.y/2, 0.06);
+    const hz = Math.max(size.z/2 + 0.05, 0.08);
+
+    const body = new CANNON.Body({
+      mass: 0.5,
+      position: new CANNON.Vec3(center.x, center.y, center.z),
+      linearDamping: 0.92,   // heavy damping — drifts then stops
+      angularDamping: 0.95,
+    });
+    body.addShape(new CANNON.Box(new CANNON.Vec3(hx, hy, hz)));
+
+    // Give a tiny random drift so it feels alive
+    body.velocity.set(
+      (Math.random() - 0.5) * FLOAT_DRIFT * 2,
+      (Math.random() - 0.5) * FLOAT_DRIFT * 2,
+      0
+    );
+    body.angularVelocity.set(0, 0, (Math.random() - 0.5) * 0.08);
+
+    world.addBody(body);
+
+    const obj = {
+      mesh, body, meshOffset: center.clone(),
+      grabbed: false, throwVel: null,
+      flashIntensity: 2.5,
+      settled: false,   // becomes true after grab-release
+      driftPhase: Math.random() * Math.PI * 2,  // for gentle breathing motion
+    };
+    physicsObjects.push(obj);
+    return obj;
+  }
+
+  function finishStroke(side) {
+    const hs = handState[side];
+    if (hs.strokePts.length >= 3) {
+      if (hs.strokeMesh) scene.remove(hs.strokeMesh);
+      hs.strokeMesh = null;
+      solidifyStroke([...hs.strokePts]);
+    } else if (hs.strokeMesh) {
+      scene.remove(hs.strokeMesh);
+      hs.strokeMesh = null;
+    }
+    hs.strokePts = [];
+    hs.drawing = false;
+  }
+
+  // ═══════════════════════════════════════════════
+  //  GESTURE HELPERS (raw — used by hysteresis)
+  // ═══════════════════════════════════════════════
+  function fingerExtended(lm, finger) {
+    const tips = { thumb:4, index:8, middle:12, ring:16, pinky:20 };
+    const pips = { thumb:3, index:6, middle:10, ring:14, pinky:18 };
+    const mcps = { thumb:2, index:5, middle:9,  ring:13, pinky:17 };
+    const tip = lm[tips[finger]], pip = lm[pips[finger]], mcp = lm[mcps[finger]];
+    if (finger === 'thumb') return Math.abs(tip.x - lm[0].x) > Math.abs(mcp.x - lm[0].x) * 1.05;
+    return tip.y < pip.y - 0.018;
+  }
+
+  function fingerCurled(lm, finger) {
+    const tips = { middle:12, ring:16, pinky:20 };
+    const pips = { middle:10, ring:14, pinky:18 };
+    const tip = lm[tips[finger]], pip = lm[pips[finger]];
+    // Curled = tip is BELOW (higher y) the pip joint
+    return tip.y > pip.y - 0.01;
+  }
+
+  // Draw gesture: index extended + middle/ring/pinky curled into fist
+  // Thumb state doesn't matter (it naturally varies with fist grip)
+  function isDrawFistRaw(lm) {
+    return fingerExtended(lm, 'index')
+      && fingerCurled(lm, 'middle')
+      && fingerCurled(lm, 'ring')
+      && fingerCurled(lm, 'pinky');
+  }
+
+  function isPinchingRaw(lm) {
+    const dx = lm[4].x - lm[8].x, dy = lm[4].y - lm[8].y, dz = lm[4].z - lm[8].z;
+    return Math.sqrt(dx*dx + dy*dy + dz*dz) < PINCH_THRESHOLD;
+  }
+
+  // ═══════════════════════════════════════════════
+  //  HAND UPDATE
+  // ═══════════════════════════════════════════════
+  function updateHand(side, dt) {
+    const hs = handState[side];
+    const lm = hs.smoothed;
+    const pool = side === 'L' ? sparklesL : sparklesR;
+    const glow = glowSprites[side];
+    const tLight = tipLights[side];
+
+    // ── No hand detected ──
+    if (!lm) {
+      if (hs.drawing) finishStroke(side);
+      glow.mat.opacity *= 0.85;
+      tLight.intensity *= 0.85;
+      releaseGrab(side);
+      return;
+    }
+
+    const tipPos = lmWorld(lm, 8);
+    const drawFist = hs.drawStable;   // index out + fist = pen down
+    const pinching = hs.pinchStable;
+
+    // ── DRAW MODE (D toggled on) ──
+    if (drawingMode) {
+      // Glow + sparkle on fingertip
+      glow.sprite.position.copy(tipPos);
+      glow.mat.opacity = THREE.MathUtils.lerp(glow.mat.opacity, 0.9, 0.14);
+      tLight.position.copy(tipPos);
+      tLight.intensity = THREE.MathUtils.lerp(tLight.intensity, 1.8, 0.14);
+      emitSparkle(pool, tipPos);
+
+      if (drawFist) {
+        // ── PEN DOWN: index out + fist → draw ──
+        releaseGrab(side);
+        const pts = hs.strokePts;
+        if (pts.length === 0 || tipPos.distanceTo(pts[pts.length-1]) > MIN_POINT_DIST) {
+          pts.push(tipPos.clone());
+        }
+        updateLiveStroke(side);
+        hs.drawing = true;
+      } else {
+        // ── PEN UP: index curled back → end stroke ──
+        if (hs.drawing) finishStroke(side);
+
+        // When not drawing, pinch can grab
+        if (pinching) {
+          handleGrab(side, lm);
+        } else {
+          releaseGrab(side);
+        }
+      }
+    }
+    // ── IDLE MODE (D toggled off) ──
+    else {
+      glow.mat.opacity *= 0.88;
+      tLight.intensity *= 0.88;
+      if (hs.drawing) finishStroke(side);
+
+      if (pinching) {
+        handleGrab(side, lm);
+      } else {
+        releaseGrab(side);
+      }
+    }
+  }
+
+  function handleGrab(side, lm) {
+    const hs = handState[side];
+    const thumbW = lmWorld(lm, 4);
+    const idxW   = lmWorld(lm, 8);
+    const grabPt = thumbW.clone().add(idxW).multiplyScalar(0.5);
+
+    if (!hs.grabbed) {
+      let best = null, bestD = GRAB_DIST;
+      for (const obj of physicsObjects) {
+        if (obj.grabbed) continue;
+        const op = new THREE.Vector3(obj.body.position.x, obj.body.position.y, obj.body.position.z);
+        const d = grabPt.distanceTo(op);
+        if (d < bestD) { best = obj; bestD = d; }
+      }
+      if (best) {
+        best.grabbed = true;
+        best.settled = false;
+        best.body.type = CANNON.Body.KINEMATIC;
+        best.body.velocity.set(0,0,0);
+        best.body.angularVelocity.set(0,0,0);
+        hs.grabbed = best;
+        hs.grabOffset.subVectors(
+          new THREE.Vector3(best.body.position.x, best.body.position.y, best.body.position.z),
+          grabPt
+        );
+        hs.prevGrabPos = grabPt.clone();
+      }
+    } else {
+      const target = grabPt.clone().add(hs.grabOffset);
+      hs.grabbed.body.position.set(target.x, target.y, target.z);
+      hs.prevGrabPos = grabPt.clone();
+
+      // Rotate with hand
+      const wristW = lmWorld(lm, 0);
+      const midW   = lmWorld(lm, 9);
+      const dir = midW.clone().sub(wristW).normalize();
+      const angle = Math.atan2(dir.x, dir.y);
+      hs.grabbed.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0,0,1), -angle);
+    }
+  }
+
+  function releaseGrab(side) {
+    const hs = handState[side];
+    if (!hs.grabbed) return;
+    // Freeze in place — object stays where you put it
+    hs.grabbed.body.velocity.set(0, 0, 0);
+    hs.grabbed.body.angularVelocity.set(0, 0, 0);
+    hs.grabbed.body.type = CANNON.Body.STATIC;
+    hs.grabbed.grabbed = false;
+    hs.grabbed.settled = true;
+    hs.grabbed.throwVel = null;
+    hs.grabbed = null;
+    hs.prevGrabPos = null;
+  }
+
+  // ═══════════════════════════════════════════════
+  //  PHYSICS SYNC
+  // ═══════════════════════════════════════════════
+  function syncPhysics() {
+    const t = clock.elapsedTime;
+    for (const obj of physicsObjects) {
+      // Gentle floating drift for unsettled, ungrabbed objects
+      if (!obj.grabbed && !obj.settled) {
+        const phase = obj.driftPhase || 0;
+        // Subtle breathing motion
+        const driftX = Math.sin(t * 0.4 + phase) * FLOAT_DRIFT * 0.3;
+        const driftY = Math.cos(t * 0.3 + phase * 1.7) * FLOAT_DRIFT * 0.3;
+        obj.body.position.x += driftX * 0.016;
+        obj.body.position.y += driftY * 0.016;
+      }
+
+      const p = obj.body.position;
+      const q = obj.body.quaternion;
+      const quat = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+      const off = obj.meshOffset.clone().applyQuaternion(quat);
+      obj.mesh.position.set(p.x - off.x, p.y - off.y, p.z - off.z);
+      obj.mesh.quaternion.copy(quat);
+      if (obj.flashIntensity > 0.3) {
+        obj.flashIntensity *= 0.97;
+        obj.mesh.material.emissiveIntensity = obj.flashIntensity;
+      }
+    }
+  }
+
+  // ═══════════════════════════════════════════════
+  //  SKELETON
+  // ═══════════════════════════════════════════════
+  const CONNS = [
+    [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],[0,17]
+  ];
+
+  function drawSkeleton(results) {
+    hCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+    if (!results?.multiHandLandmarks) return;
+    hCtx.save();
+    hCtx.translate(handCanvas.width, 0);
+    hCtx.scale(-1, 1);
+
+    // Use smoothed landmarks if available for cleaner skeleton
+    const hands = [];
+    for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+      const label = results.multiHandedness[i].label;
+      const side = label === 'Right' ? 'L' : 'R';
+      const smoothed = handState[side].smoothed;
+      hands.push(smoothed || results.multiHandLandmarks[i]);
+    }
+
+    for (const lm of hands) {
+      for (const [i,j] of CONNS) {
+        hCtx.beginPath();
+        hCtx.moveTo(lm[i].x*handCanvas.width, lm[i].y*handCanvas.height);
+        hCtx.lineTo(lm[j].x*handCanvas.width, lm[j].y*handCanvas.height);
+        hCtx.strokeStyle = drawingMode ? 'rgba(255,200,120,0.28)' : 'rgba(255,245,230,0.18)';
+        hCtx.lineWidth = 1.5;
+        hCtx.stroke();
+      }
+      for (let i = 0; i < lm.length; i++) {
+        const x = lm[i].x*handCanvas.width, y = lm[i].y*handCanvas.height;
+        const tip = [4,8,12,16,20].includes(i);
+        hCtx.beginPath();
+        hCtx.arc(x, y, tip ? 3.5 : 2, 0, Math.PI*2);
+        hCtx.fillStyle = drawingMode && tip ? 'rgba(255,200,100,0.8)' : `rgba(255,240,220,${tip?0.55:0.25})`;
+        hCtx.fill();
+        if (tip && drawingMode) {
+          hCtx.beginPath();
+          hCtx.arc(x, y, 9, 0, Math.PI*2);
+          hCtx.strokeStyle = 'rgba(255,180,60,0.12)';
+          hCtx.lineWidth = 1;
+          hCtx.stroke();
+        }
+      }
+    }
+    hCtx.restore();
+  }
+
+  // ═══════════════════════════════════════════════
+  //  MEDIAPIPE — manual frame send (no Camera util)
+  // ═══════════════════════════════════════════════
+  const mpHands = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`
+  });
+  mpHands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+
+  let latestResults = null;
+
+  // ── Landmark temporal smoothing ──
+  function smoothLandmarks(raw, prev, factor) {
+    if (!prev) {
+      // First frame: clone raw as initial smoothed state
+      return raw.map(lm => ({ x: lm.x, y: lm.y, z: lm.z }));
+    }
+    return raw.map((lm, i) => ({
+      x: prev[i].x + (lm.x - prev[i].x) * factor,
+      y: prev[i].y + (lm.y - prev[i].y) * factor,
+      z: prev[i].z + (lm.z - prev[i].z) * factor,
+    }));
+  }
+
+  // ── Gesture hysteresis update (call per hand per frame) ──
+  function updateHysteresis(hs) {
+    const lm = hs.smoothed;
+    if (!lm) {
+      // No hand → decay toward off
+      hs.drawFrames = Math.min(hs.drawFrames, 0);
+      hs.drawFrames--;
+      if (hs.drawFrames <= -DRAW_OFF_FRAMES) { hs.drawStable = false; hs.drawFrames = -DRAW_OFF_FRAMES; }
+      hs.pinchFrames = Math.min(hs.pinchFrames, 0);
+      hs.pinchFrames--;
+      if (hs.pinchFrames <= -PINCH_OFF_FRAMES) { hs.pinchStable = false; hs.pinchFrames = -PINCH_OFF_FRAMES; }
+      return;
+    }
+
+    // Draw fist (index out + fist)
+    const rawDraw = isDrawFistRaw(lm);
+    if (rawDraw) {
+      hs.drawFrames = Math.max(0, hs.drawFrames) + 1;
+      if (hs.drawFrames >= DRAW_ON_FRAMES) hs.drawStable = true;
+    } else {
+      hs.drawFrames = Math.min(0, hs.drawFrames) - 1;
+      if (hs.drawFrames <= -DRAW_OFF_FRAMES) hs.drawStable = false;
+    }
+
+    // Pinching
+    const rawPinch = isPinchingRaw(lm);
+    if (rawPinch) {
+      hs.pinchFrames = Math.max(0, hs.pinchFrames) + 1;
+      if (hs.pinchFrames >= PINCH_ON_FRAMES) hs.pinchStable = true;
+    } else {
+      hs.pinchFrames = Math.min(0, hs.pinchFrames) - 1;
+      if (hs.pinchFrames <= -PINCH_OFF_FRAMES) hs.pinchStable = false;
+    }
+  }
+
+  mpHands.onResults((results) => {
+    latestResults = results;
+    if (!handsReady) { handsReady = true; modeEl.textContent = 'Idle — press D to draw'; }
+
+    handState.L.data = null;
+    handState.R.data = null;
+    if (results.multiHandLandmarks) {
+      for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+        const label = results.multiHandedness[i].label;
+        if (label === 'Right') handState.L.data = results.multiHandLandmarks[i];
+        else handState.R.data = results.multiHandLandmarks[i];
+      }
+    }
+
+    // Smooth landmarks
+    for (const side of ['L', 'R']) {
+      const hs = handState[side];
+      if (hs.data) {
+        hs.smoothed = smoothLandmarks(hs.data, hs.smoothed, LM_SMOOTH_FACTOR);
+      } else {
+        hs.smoothed = null;
+      }
+      updateHysteresis(hs);
+    }
+
+    drawSkeleton(results);
+  });
+
+  // Frame sender — throttled to ~25fps to avoid overloading
+  let sending = false;
+  let lastSend = 0;
+  async function sendFrame() {
+    const now = performance.now();
+    if (now - lastSend < 38) return; // ~26fps max
+    if (video.readyState < 2 || sending) return;
+    sending = true;
+    lastSend = now;
+    try { await mpHands.send({ image: video }); }
+    catch(e) { /* frame drop ok */ }
+    sending = false;
+  }
+
+  // ═══════════════════════════════════════════════
+  //  VOICE (press V to enable)
+  // ═══════════════════════════════════════════════
+  let recognition = null;
+  function startVoice() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    recognition = new SR();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    recognition.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript.toLowerCase().trim();
+        if (t.includes('draw') || t.includes('raw')) setDrawMode(true);
+        if (t.includes('stop') || t.includes('done')) setDrawMode(false);
+        if (t.includes('clear') || t.includes('reset')) clearAll();
+      }
+    };
+    recognition.onend = () => { try { recognition.start(); } catch(e) {} };
+    recognition.onerror = () => { setTimeout(() => { try { recognition.start(); } catch(e) {} }, 2000); };
+    recognition.start();
+    voiceActive = true;
+  }
+
+  // ═══════════════════════════════════════════════
+  //  CONTROLS
+  // ═══════════════════════════════════════════════
+  function setDrawMode(on) {
+    drawingMode = on;
+    if (on) {
+      modeEl.textContent = '● Drawing';
+      modeEl.classList.add('drawing');
+    } else {
+      finishStroke('L'); finishStroke('R');
+      modeEl.textContent = 'Idle';
+      modeEl.classList.remove('drawing');
+    }
+  }
+
+  function clearAll() {
+    for (const obj of physicsObjects) { scene.remove(obj.mesh); world.remove(obj.body); }
+    physicsObjects = [];
+    handState.L.grabbed = null;
+    handState.R.grabbed = null;
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'd' || e.key === 'D') setDrawMode(!drawingMode);
+    if (e.key === 'c' || e.key === 'C') clearAll();
+    if ((e.key === 'v' || e.key === 'V') && !voiceActive) {
+      startVoice();
+    }
+  });
+
+  // ═══════════════════════════════════════════════
+  //  MAIN LOOP
+  // ═══════════════════════════════════════════════
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    sendFrame();
+
+    updateHand('L', dt);
+    updateHand('R', dt);
+
+    world.step(1/60, dt, 3);
+    syncPhysics();
+
+    updateSparkles(sparklesL, dt);
+    updateSparkles(sparklesR, dt);
+
+    // HUD
+    const hL = handState.L.smoothed ? '●' : '○';
+    const hR = handState.R.smoothed ? '●' : '○';
+    const gL = handState.L.drawStable ? 'draw' : handState.L.pinchStable ? 'pinch' : '—';
+    const gR = handState.R.drawStable ? 'draw' : handState.R.pinchStable ? 'pinch' : '—';
+    debugEl.innerHTML = `L${hL} ${gL} &nbsp; R${hR} ${gR}` +
+      (drawingMode ? `<br>Pts: L=${handState.L.strokePts.length} R=${handState.R.strokePts.length}` : '') +
+      (voiceActive ? '<br>Voice: on' : '');
+    objCountEl.textContent = physicsObjects.length > 0 ? `Objects: ${physicsObjects.length}` : '';
+
+    renderer.render(scene, camera);
+  }
+
+  // ═══════════════════════════════════════════════
+  //  START
+  // ═══════════════════════════════════════════════
+  startBtn.addEventListener('click', async () => {
+    overlay.classList.add('hidden');
+    modeEl.textContent = 'Starting camera...';
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+        audio: false   // NO mic on startup
+      });
+      video.srcObject = stream;
+      await video.play();
+      modeEl.textContent = 'Loading hand tracking...';
+      animate();
+    } catch (err) {
+      console.error(err);
+      modeEl.textContent = 'Camera denied — refresh to retry';
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
